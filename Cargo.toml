@@ -1,0 +1,13 @@
+[package]
+name = "sso"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+default = ["std"]
+std = []
+
+[dependencies]
+ryu = "1.0.23"
+static_assertions = "1.1.0"
+castaway = { version = "0.2.3", default-features = false, features = ["alloc"] }

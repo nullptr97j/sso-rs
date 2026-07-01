@@ -15,6 +15,8 @@ mod utf8_str;
 mod cstr;
 mod macros;
 mod traits;
+mod path_buf;
+pub use path_buf::SmallPathBuf as PathBuf;
 
 pub use traits::*;
 

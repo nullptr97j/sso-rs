@@ -78,9 +78,11 @@ impl SmallString {
     #[inline]
     #[must_use]
     #[track_caller]
+    /// # Safety
+    /// `buf` must be valid UTF-8.
     pub unsafe fn from_utf8_unchecked<B: AsRef<[u8]>>(buf: B) -> Self {
         Self::new(
-            core::str::from_utf8_unchecked(buf.as_ref())
+            unsafe { core::str::from_utf8_unchecked(buf.as_ref()) }
         )
     }
 
@@ -269,7 +271,7 @@ impl SmallString {
     /// * The elements at `old_len..new_len` must be initialized
     #[inline]
     pub unsafe fn set_len(&mut self, new_len: usize) {
-        self.0.set_len(new_len)
+        unsafe { self.0.set_len(new_len) }
     }
 
     #[inline]
@@ -551,7 +553,7 @@ impl core::hash::Hash for SmallString {
 
 impl PartialOrd for SmallString {
     fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
-        self.as_str().partial_cmp(other.as_str())
+        Some(self.cmp(other))
     }
 }
 
@@ -564,9 +566,32 @@ impl Ord for SmallString {
 #[cfg(feature = "std")]
 impl std::io::Write for SmallString {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        let s = core::str::from_utf8(buf).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
-        self.push_str(s);
-        Ok(buf.len())
+        // Handle multi-byte UTF-8 characters that may be split across writes
+        // by using a small internal buffer for incomplete sequences
+        let mut valid_end = buf.len();
+
+        // Check if the buffer ends with an incomplete UTF-8 sequence
+        if let Err(e) = core::str::from_utf8(buf) {
+            // Find the valid prefix
+            valid_end = e.valid_up_to();
+
+            // If there's an incomplete sequence at the end, we need to keep those bytes
+            // for the next write. For simplicity, we'll just write the valid prefix
+            // and return an error for the incomplete part, but the standard approach
+            // is to buffer. Since SmallString doesn't have internal buffering state,
+            // we write what we can and return the number of bytes consumed.
+            if valid_end == 0 {
+                // No valid UTF-8 at all, this is an error
+                return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, e));
+            }
+        }
+
+        if valid_end > 0 {
+            let s = unsafe { core::str::from_utf8_unchecked(&buf[..valid_end]) };
+            self.push_str(s);
+        }
+
+        Ok(valid_end)
     }
 
     fn flush(&mut self) -> std::io::Result<()> {

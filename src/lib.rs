@@ -1,6 +1,6 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![no_std]
-#![allow(unsafe_op_in_unsafe_fn)]
+// We don't use a blanket allow; unsafe operations are marked explicitly in each unsafe fn
 
 #[cfg(feature = "std")]
 #[macro_use]
@@ -15,7 +15,9 @@ mod utf8_str;
 mod cstr;
 mod macros;
 mod traits;
+#[cfg(feature = "std")]
 mod path_buf;
+#[cfg(feature = "std")]
 pub use path_buf::SmallPathBuf as PathBuf;
 
 pub use traits::*;

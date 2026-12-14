@@ -5,6 +5,13 @@ use crate::repr::marker::ByteMarker;
 // how many bytes a `usize` occupies
 const USIZE_SIZE: usize = core::mem::size_of::<usize>();
 
+// Maximum capacity we can store inline: 56 bits on 64-bit, full usize on 32-bit
+const MAX_CAPACITY: usize = if USIZE_SIZE == 8 {
+    (1usize << 56) - 1
+} else {
+    usize::MAX
+};
+
 pub const VALID_MASK: usize = if USIZE_SIZE == 8 {
     // 64-bit: steal high byte, we have padding
     let mut bytes = [255; USIZE_SIZE];
@@ -38,6 +45,12 @@ impl fmt::Debug for Capacity {
 impl Capacity {
     #[inline]
     pub(crate) const fn new<Marker: ByteMarker>(capacity: usize) -> (Self, HeapMarker) {
+        // Check 56-bit limit on 64-bit
+        if capacity > MAX_CAPACITY {
+            // This will panic in const context, but that's fine - capacity too large is a bug
+            panic!("capacity exceeds maximum representable value");
+        }
+
         #[cfg(target_pointer_width = "32")] {
             (Capacity(capacity.to_le()), HeapMarker(Marker::HEAP_BUF_MASK))
         }

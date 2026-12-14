@@ -270,7 +270,7 @@ impl<Marker: ByteMarker> Sso<Marker> {
     #[inline(always)]
     const unsafe fn as_static_buf_unchecked(&self) -> &StaticBuf<Marker> {
         // SAFETY: An `StaticBuf` and `Repr` have the same size
-        &*(self as *const _ as *const StaticBuf<Marker>)
+        unsafe { &*(self as *const _ as *const StaticBuf<Marker>) }
     }
 
     
@@ -287,7 +287,7 @@ impl<Marker: ByteMarker> Sso<Marker> {
     #[inline(always)]
     unsafe fn as_heap_unchecked(&self) -> &HeapBuf<Marker> {
         // SAFETY: A `HeapBuffer` and `Repr` have the same size
-        &*(self as *const _ as *const HeapBuf<Marker>)
+        unsafe { &*(self as *const _ as *const HeapBuf<Marker>) }
     }
 
     #[inline(always)]
@@ -382,15 +382,15 @@ impl<Marker: ByteMarker> Sso<Marker> {
 
     pub(crate) unsafe fn set_len(&mut self, len: usize) {
         if let Some(s) = self.as_static_mut() {
-            s.set_len(len);
+            unsafe { s.set_len(len) };
         } else if self.is_heap_allocated() {
             // SAFETY: We just checked the discriminant to make sure we're heap allocated
             // SAFETY: The caller guarantees that `len` bytes is valid UTF-8
-            self.heap.set_len(len);
+            unsafe { self.heap.set_len(len) };
         } else {
             // SAFETY: We just checked the discriminant to make sure we're an InlineBuffer
             // SAFETY: The caller guarantees that len <= MAX_SIZE
-            self.inline.set_len(len);
+            unsafe { self.inline.set_len(len) };
         }
     }
 
@@ -411,7 +411,7 @@ impl<Marker: ByteMarker> Sso<Marker> {
 
         let (ptr, cap) = if marker.storage() == Storage::Heap {
             // SAFETY: We just checked the discriminant to make sure we're heap allocated
-            let heap_buffer = self.as_heap_unchecked();
+            let heap_buffer = unsafe { self.as_heap_unchecked() };
             let ptr = heap_buffer.ptr.as_ptr();
             let cap = heap_buffer.capacity();
 
@@ -422,7 +422,7 @@ impl<Marker: ByteMarker> Sso<Marker> {
         };
 
         // SAFETY: Our data is valid for `cap` bytes, and is initialized
-        core::slice::from_raw_parts_mut(ptr, cap)
+        unsafe { core::slice::from_raw_parts_mut(ptr, cap) }
     }
 
     #[inline]

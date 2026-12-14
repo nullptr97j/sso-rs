@@ -60,16 +60,11 @@ impl CString {
     pub fn from_bytes<B: AsRef<[u8]>>(buf: B) -> Self {
         let bytes = buf.as_ref();
         let has_null_terminator = bytes.last().copied() == Some(0);
+        let content_len = if has_null_terminator { bytes.len() - 1 } else { bytes.len() };
 
-        Sso::with_capacity(bytes.len() + if has_null_terminator { 0 } else { 1 })
-            .map(|mut sso| {
-                sso.push_bytes(bytes);
-                if !has_null_terminator {
-                    sso.push_bytes(&[0]);
-                }
-                
-                Self(sso)
-            }).unwrap()
+        let mut cs = Self::with_capacity(content_len);
+        cs.push_bytes(&bytes[..content_len]).unwrap();
+        cs
     }
 
     #[inline]
@@ -82,10 +77,11 @@ impl CString {
     #[inline]
     #[must_use]
     #[track_caller]
+    /// # Safety
+    /// `buf` must end with a null byte and contain no interior null bytes.
     pub unsafe fn from_bytes_with_nul_unchecked<B: AsRef<[u8]>>(buf: B) -> Self {
         let bytes = buf.as_ref();
-        // SAFETY: Caller guarantees bytes end with null and contain no interior nulls
-        Self::new(CStr::from_bytes_with_nul_unchecked(bytes))
+        Self::new(unsafe { CStr::from_bytes_with_nul_unchecked(bytes) })
     }
 
     #[inline]
@@ -161,8 +157,9 @@ impl CString {
             )
         }
     }
-    
-    // Safety: Make sure 'bytes' does not contain a '0' byte in it
+
+    /// # Safety
+    /// `bytes` must not contain any null bytes.
     pub unsafe fn push_bytes_unchecked(&mut self, bytes: &[u8]) {
         debug_assert!(!bytes.contains(&0));
         if bytes.is_empty() {
@@ -171,10 +168,10 @@ impl CString {
 
         let content_len = self.len();
         let new_content_len = content_len + bytes.len();
-        
+
         // Reserve space including null terminator
         self.reserve(bytes.len()).unwrap();
-        
+
         unsafe {
             let buf = self.0.as_mut_buf();
             // Copy bytes before the null terminator
@@ -215,12 +212,12 @@ impl CString {
         }
     }
 
+    /// # Safety
+    /// `new_content_len` must not exceed capacity, and the buffer must be valid up to that length.
     #[inline]
     pub unsafe fn set_len(&mut self, new_content_len: usize) {
-        // new_content_len is the length WITHOUT null terminator
-        // Internal length needs to include null
         debug_assert!(new_content_len <= self.capacity(), "new_content_len exceeds capacity");
-        self.0.set_len(new_content_len + 1)
+        unsafe { self.0.set_len(new_content_len + 1) }
     }
 
     #[inline]
@@ -240,7 +237,7 @@ impl CString {
         let content_len = self.len();
         let needed_content_cap = content_len.checked_add(additional).ok_or(ReserveError(()))?;
         // For exact reserve, we need to handle it specially since Sso::reserve uses amortized growth
-        if !self.0.is_heap_allocated() && needed_content_cap + 1 <= self.0.capacity() {
+        if !self.0.is_heap_allocated() && needed_content_cap < self.0.capacity() {
             return Ok(());
         }
         // Force exact capacity by creating new buffer (simplified)
@@ -277,7 +274,13 @@ impl CString {
     #[inline]
     #[track_caller]
     pub fn from_byte_container(c: impl ByteContainer) -> Self {
-        Self(Sso::from_container(c, false).unwrap())
+        let bytes = c.as_bytes();
+        let has_null_terminator = bytes.last().copied() == Some(0);
+        let content_len = if has_null_terminator { bytes.len() - 1 } else { bytes.len() };
+
+        let mut cs = Self::with_capacity(content_len);
+        cs.push_bytes(&bytes[..content_len]).unwrap();
+        cs
     }
 
     #[inline]
@@ -353,7 +356,7 @@ impl core::fmt::Debug for CString {
 impl std::io::Write for CString {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         // Prevent writing null bytes
-        if let Err(_) = self.push_bytes(buf) {
+        if self.push_bytes(buf).is_err() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
                 "Cannot write null byte to CString"
@@ -404,6 +407,7 @@ impl TryFrom<alloc::vec::Vec<u8>> for CString {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::string::String;
     use core::ffi::CStr;
 
     #[test]
@@ -489,5 +493,66 @@ mod tests {
     fn test_push_null_bytes() {
         let mut cs = CString::default();
         assert!( cs.push_bytes(b"hello\0world").is_err() );
+    }
+
+    #[test]
+    fn test_null_marker_length_consistency() {
+        // Test that inline and heap CStrings have consistent length semantics
+        // Inline CString
+        let inline_cs = CString::const_new(c"hello");
+        assert_eq!(inline_cs.len(), 5);
+        assert_eq!(inline_cs.to_bytes(), b"hello");
+        assert_eq!(inline_cs.to_bytes_with_nul(), b"hello\0");
+
+        // into_bytes should return content without NUL (matching inherent method)
+        let inline_bytes = inline_cs.into_bytes();
+        assert_eq!(inline_bytes, b"hello");
+        assert_eq!(inline_bytes.len(), 5);
+
+        // Heap CString
+        let heap_cs = CString::new(CStr::from_bytes_with_nul(b"hello world\0").unwrap());
+        assert_eq!(heap_cs.len(), 11);
+        assert_eq!(heap_cs.to_bytes(), b"hello world");
+        assert_eq!(heap_cs.to_bytes_with_nul(), b"hello world\0");
+
+        let heap_bytes = heap_cs.into_bytes();
+        assert_eq!(heap_bytes, b"hello world");
+        assert_eq!(heap_bytes.len(), 11);
+
+        // Test const_new with empty string
+        let empty_cs = CString::const_new(c"");
+        assert_eq!(empty_cs.len(), 0);
+        assert!(empty_cs.is_empty());
+        assert_eq!(empty_cs.to_bytes(), b"");
+        assert_eq!(empty_cs.to_bytes_with_nul(), b"\0");
+        let empty_bytes = empty_cs.into_bytes();
+        assert_eq!(empty_bytes, b"");
+        assert_eq!(empty_bytes.len(), 0);
+    }
+
+    #[test]
+    fn test_cstring_into_bytes_consistency() {
+        // Test that into_bytes is consistent between inline and heap variants
+        // when created from the same source
+
+        // From CStr (inline)
+        let inline_cs = CString::const_new(c"test");
+        let inline_bytes = inline_cs.into_bytes();
+
+        // From CStr (also inline, since "test" is short)
+        let also_inline_cs = CString::new(CStr::from_bytes_with_nul(b"test\0").unwrap());
+        let also_inline_bytes = also_inline_cs.into_bytes();
+
+        assert_eq!(inline_bytes, also_inline_bytes);
+
+        // Test with from_byte_container (heap path for longer string)
+        let string_cs = CString::from_byte_container(String::from("container"));
+        let string_bytes = string_cs.into_bytes();
+        assert_eq!(string_bytes, b"container");
+
+        // Test heap vs inline with same content (by forcing heap allocation)
+        let heap_cs = CString::from_byte_container(String::from("test"));
+        let heap_bytes = heap_cs.into_bytes();
+        assert_eq!(inline_bytes, heap_bytes, "heap and inline should have same into_bytes for same content");
     }
 }

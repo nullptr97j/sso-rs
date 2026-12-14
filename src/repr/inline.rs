@@ -39,7 +39,9 @@ impl<Marker: ByteMarker> InlineBuf<Marker> {
         // * dst (`buffer`) is valid for `len` bytes because we assert src is less than MAX_SIZE
         // * src and dst don't overlap because we created dst
         //
-        core::ptr::copy_nonoverlapping(text.as_ptr(), buffer.0.as_mut_ptr(), len.into());
+        unsafe {
+            core::ptr::copy_nonoverlapping(text.as_ptr(), buffer.0.as_mut_ptr(), len.into());
+        }
 
         buffer
     }
@@ -53,8 +55,8 @@ impl<Marker: ByteMarker> InlineBuf<Marker> {
         let len = text.len();
         let mut buffer = [0u8; MAX_SIZE];
 
-        // set the length
-        buffer[MAX_SIZE - 1] = len as u8 | Marker::LEN_MASK;
+        // set the length (apply LEN_OFFSET like new() and set_len() do)
+        buffer[MAX_SIZE - 1] = (len as u8 + Marker::LEN_OFFSET) | Marker::LEN_MASK;
 
         // Note: for loops aren't allowed in `const fn`, hence the while.
         // Note: Iterating forward results in badly optimized code, because the compiler tries to

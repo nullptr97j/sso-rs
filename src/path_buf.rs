@@ -1,13 +1,20 @@
+#[cfg(feature = "std")]
 use std::path::{Path, PathBuf};
+#[cfg(feature = "std")]
 use std::ffi::OsStr;
-use std::ops::Deref;
+use core::ops::Deref;
+#[cfg(feature = "std")]
 use std::borrow::Borrow;
+use core::hash::{Hash, Hasher};
+use core::cmp::Ordering;
 
 use crate::{ReserveError, SmallString};
 
-#[derive(Default, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg(feature = "std")]
+#[derive(Default, Clone)]
 pub struct SmallPathBuf(pub(crate) SmallString);
 
+#[cfg(feature = "std")]
 impl SmallPathBuf {
     pub const EMPTY: Self = Self(SmallString::EMPTY);
 
@@ -19,10 +26,10 @@ impl SmallPathBuf {
 
     pub fn try_new<T: AsRef<Path>>(path: T) -> Result<Self, ReserveError> {
         let path_ref = path.as_ref();
-        // Convert the path to a string slice. 
-        // Note: This will fail or panic if the path contains invalid UTF-8.
-        let s = path_ref.to_str().expect("SmallPathBuf only supports valid UTF-8 paths");
-        
+        // Convert the path to a string slice.
+        // Note: This will fail if the path contains invalid UTF-8.
+        let s = path_ref.to_str().ok_or(ReserveError(()))?;
+
         SmallString::try_new(s).map(Self)
     }
 
@@ -124,21 +131,22 @@ impl SmallPathBuf {
     // Extracted non-generic inner function to reduce code bloat from monomorphization
     fn _join(&self, path: &Path) -> Self {
         let path_str = path.to_str().expect("SmallPathBuf only supports valid UTF-8 paths");
-        
+
         // 1. Calculate estimated capacity: self len + path len + 1 (for potential separator)
         let estimated_capacity = self.len() + path_str.len() + 1;
-        
+
         // 2. Allocate a new buffer with the exact or greater capacity upfront
         let mut buf = Self::with_capacity(estimated_capacity);
-        
+
         // 3. Populate the buffer without intermediary reallocations
         buf.0.push_str(self.0.as_str());
         buf.push(path);
-        
+
         buf
     }
 }
 
+#[cfg(feature = "std")]
 impl Deref for SmallPathBuf {
     type Target = Path;
 
@@ -148,6 +156,7 @@ impl Deref for SmallPathBuf {
     }
 }
 
+#[cfg(feature = "std")]
 impl AsRef<Path> for SmallPathBuf {
     #[inline]
     fn as_ref(&self) -> &Path {
@@ -155,6 +164,7 @@ impl AsRef<Path> for SmallPathBuf {
     }
 }
 
+#[cfg(feature = "std")]
 impl AsRef<OsStr> for SmallPathBuf {
     #[inline]
     fn as_ref(&self) -> &OsStr {
@@ -162,6 +172,7 @@ impl AsRef<OsStr> for SmallPathBuf {
     }
 }
 
+#[cfg(feature = "std")]
 impl AsRef<str> for SmallPathBuf {
     #[inline]
     fn as_ref(&self) -> &str {
@@ -169,6 +180,7 @@ impl AsRef<str> for SmallPathBuf {
     }
 }
 
+#[cfg(feature = "std")]
 impl Borrow<Path> for SmallPathBuf {
     #[inline]
     fn borrow(&self) -> &Path {
@@ -176,19 +188,22 @@ impl Borrow<Path> for SmallPathBuf {
     }
 }
 
+#[cfg(feature = "std")]
 impl core::fmt::Debug for SmallPathBuf {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         core::fmt::Debug::fmt(self.as_path(), f)
     }
 }
 
+#[cfg(feature = "std")]
 impl core::fmt::Display for SmallPathBuf {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        core::fmt::Display::fmt(self.0.as_str(), f)
+        core::fmt::Display::fmt(&self.as_path().display(), f)
     }
 }
 
 // Partial Equality helpers for cross-type comparisons
+#[cfg(feature = "std")]
 impl PartialEq<Path> for SmallPathBuf {
     #[inline]
     fn eq(&self, other: &Path) -> bool {
@@ -196,6 +211,7 @@ impl PartialEq<Path> for SmallPathBuf {
     }
 }
 
+#[cfg(feature = "std")]
 impl PartialEq<PathBuf> for SmallPathBuf {
     #[inline]
     fn eq(&self, other: &PathBuf) -> bool {
@@ -203,6 +219,7 @@ impl PartialEq<PathBuf> for SmallPathBuf {
     }
 }
 
+#[cfg(feature = "std")]
 impl PartialEq<str> for SmallPathBuf {
     #[inline]
     fn eq(&self, other: &str) -> bool {
@@ -210,7 +227,40 @@ impl PartialEq<str> for SmallPathBuf {
     }
 }
 
+// Implement Eq, PartialEq, Hash, Ord by delegating to as_path() to satisfy Borrow<Path> contract
+#[cfg(feature = "std")]
+impl PartialEq for SmallPathBuf {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_path() == other.as_path()
+    }
+}
+
+#[cfg(feature = "std")]
+impl Eq for SmallPathBuf {}
+
+#[cfg(feature = "std")]
+impl Hash for SmallPathBuf {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.as_path().hash(state);
+    }
+}
+
+#[cfg(feature = "std")]
+impl PartialOrd for SmallPathBuf {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+#[cfg(feature = "std")]
+impl Ord for SmallPathBuf {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.as_path().cmp(other.as_path())
+    }
+}
+
 // Conversions
+#[cfg(feature = "std")]
 impl From<PathBuf> for SmallPathBuf {
     #[inline]
     fn from(p: PathBuf) -> Self {
@@ -219,6 +269,7 @@ impl From<PathBuf> for SmallPathBuf {
     }
 }
 
+#[cfg(feature = "std")]
 impl From<SmallPathBuf> for PathBuf {
     #[inline]
     fn from(p: SmallPathBuf) -> Self {
@@ -226,6 +277,7 @@ impl From<SmallPathBuf> for PathBuf {
     }
 }
 
+#[cfg(feature = "std")]
 impl From<SmallString> for SmallPathBuf {
     #[inline]
     fn from(s: SmallString) -> Self {
@@ -237,6 +289,8 @@ impl From<SmallString> for SmallPathBuf {
 mod tests {
     use super::*;
     use std::path::{Path, MAIN_SEPARATOR};
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
 
     #[test]
     fn test_new_and_empty() {
@@ -261,7 +315,7 @@ mod tests {
     #[test]
     fn test_push_relative() {
         let mut path = SmallPathBuf::new("foo");
-        
+
         // Pushing a relative component should introduce a separator
         path.push("bar");
         let expected_1 = format!("foo{}bar", MAIN_SEPARATOR);
@@ -276,14 +330,14 @@ mod tests {
     #[test]
     fn test_push_absolute() {
         let mut path = SmallPathBuf::new("relative/path");
-        
+
         // Pushing an absolute path should completely replace the buffer
         #[cfg(unix)]
         {
             path.push("/absolute/system/path");
             assert_eq!(path.as_path(), Path::new("/absolute/system/path"));
         }
-        
+
         #[cfg(windows)]
         {
             path.push("C:\\absolute\\system\\path");
@@ -298,7 +352,7 @@ mod tests {
 
         let expected = format!("base{}child{}grandchild.txt", MAIN_SEPARATOR, MAIN_SEPARATOR);
         assert_eq!(combined.as_path(), Path::new(&expected));
-        
+
         // Ensure the original base was untouched (functional/immutable pattern)
         assert_eq!(base.as_path(), Path::new("base"));
     }
@@ -306,7 +360,7 @@ mod tests {
     #[test]
     fn test_pop() {
         let mut path = SmallPathBuf::new("dir/subdir/file.txt");
-        
+
         assert!(path.pop());
         assert_eq!(path.as_path(), Path::new("dir/subdir"));
 
@@ -321,9 +375,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "SmallPathBuf only supports valid UTF-8 paths")]
-    #[cfg(unix)]
-    fn test_invalid_utf8_panic() {
+    fn test_invalid_utf8_error() {
         use std::ffi::OsStr;
         use std::os::unix::ffi::OsStrExt;
 
@@ -332,17 +384,59 @@ mod tests {
         let os_str = OsStr::from_bytes(invalid_bytes);
         let bad_path = Path::new(os_str);
 
-        // This must panic due to our intentional UTF-8 constraint
-        let _ = SmallPathBuf::new(bad_path);
+        // This should return an error, not panic
+        let result = SmallPathBuf::try_new(bad_path);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_borrow_contract_eq() {
+        // Path compares by components, so "a//b" == "a/b"
+        let path1 = SmallPathBuf::new("a//b");
+        let path2 = SmallPathBuf::new("a/b");
+        assert_eq!(path1, path2);
+
+        // Also test with Path
+        assert_eq!(path1.as_path(), Path::new("a/b"));
+    }
+
+    #[test]
+    fn test_borrow_contract_hash() {
+        let path1 = SmallPathBuf::new("a//b");
+        let path2 = SmallPathBuf::new("a/b");
+
+        let mut hasher1 = DefaultHasher::new();
+        let mut hasher2 = DefaultHasher::new();
+        path1.hash(&mut hasher1);
+        path2.hash(&mut hasher2);
+        assert_eq!(hasher1.finish(), hasher2.finish());
+
+        // Also test HashMap lookup
+        use std::collections::HashMap;
+        let mut map = HashMap::new();
+        map.insert(path1, "value");
+        // Path::new returns &Path, so we pass it directly (not &Path::new)
+        assert_eq!(map.get(Path::new("a/b")), Some(&"value"));
+    }
+
+    #[test]
+    fn test_borrow_contract_ord() {
+        // "a/b" and "a.b" sort differently as Path vs str
+        let path1 = SmallPathBuf::new("a/b");
+        let path2 = SmallPathBuf::new("a.b");
+
+        // As Path: "a/b" < "a.b" (separator sorts before '.')
+        assert!(path1 < path2);
+        assert!(path1.as_path() < path2.as_path());
     }
 
     #[test]
     fn test_conversions_and_traits() {
         let small_path = SmallPathBuf::new("test/conversion");
-        
+
         // Deref test
         let _: &Path = &small_path;
-        
+
         // AsRef tests
         let _: &std::ffi::OsStr = small_path.as_ref();
         let _: &str = small_path.as_ref();

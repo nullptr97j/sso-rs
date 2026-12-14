@@ -15,7 +15,7 @@ pub trait ByteMarker : Clone + Copy {
 
     const HEAP_MARKER: usize = {
         let mut bytes = [0; USIZE_SIZE];
-        bytes[USIZE_SIZE - 1] = Self::HEAP_BUF_MASK as u8;
+        bytes[USIZE_SIZE - 1] = Self::HEAP_BUF_MASK;
         usize::from_ne_bytes(bytes)
     };
 

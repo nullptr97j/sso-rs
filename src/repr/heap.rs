@@ -105,8 +105,6 @@ impl<Marker: ByteMarker> HeapBuf<Marker> {
 
     /// Try to grow the [`HeapBuffer`] by reallocating, returning an error if we fail
     pub(crate) fn realloc(&mut self, new_capacity: usize) -> Result<usize, ()> {
-        let (new_cap, marker) = Capacity::new::<Marker>(new_capacity);
-
         // We can't reallocate to a size less than our length, or else we'd clip the string
         if new_capacity < self.len {
             return Err(());
@@ -120,6 +118,8 @@ impl<Marker: ByteMarker> HeapBuf<Marker> {
         // Always allocate at least MIN_HEAP_SIZE
         let new_capacity = cmp::max(new_capacity, MIN_HEAP_SIZE);
 
+        let (new_cap, marker) = Capacity::new::<Marker>(new_capacity);
+
         // SAFETY: checked above that our capacity is valid
         let cap = unsafe { self.cap.as_usize() };
 
@@ -128,8 +128,8 @@ impl<Marker: ByteMarker> HeapBuf<Marker> {
             return Ok(new_capacity);
         }
 
-        let cur_layout = inline_capacity::layout(cap);
-        let new_layout = inline_capacity::layout(new_capacity);
+        let cur_layout = inline_capacity::layout(cap).map_err(|_| ())?;
+        let new_layout = inline_capacity::layout(new_capacity).map_err(|_| ())?;
         let new_size = new_layout.size();
 
         // It's possible `new_size` could overflow since inline_capacity::layout pads for
@@ -236,7 +236,7 @@ pub(crate) unsafe fn do_alloc(layout: Layout) -> Result<ptr::NonNull<u8>, Reserv
     // SAFETY: `alloc(...)` has undefined behavior if the layout is zero-sized. We specify that
     // `capacity` must be > 0 as a constraint to uphold the safety of this method. If capacity
     // is greater than 0, then our layout will be non-zero-sized.
-    let raw_ptr = ::alloc::alloc::alloc(layout);
+    let raw_ptr = unsafe { ::alloc::alloc::alloc(layout) };
 
     // Check to make sure our pointer is non-null.
     // Implementations are encouraged to return null on memory exhaustion rather than aborting.
@@ -252,7 +252,8 @@ mod inline_capacity {
     /// # SAFETY:
     /// * `capacity` must be > 0
     pub(crate) unsafe fn alloc(capacity: usize) -> Result<ptr::NonNull<u8>, ReserveError> {
-        do_alloc(layout(capacity))
+        let layout = layout(capacity)?;
+        unsafe { do_alloc(layout) }
     }
 
     /// Deallocates a pointer which references a `HeapBuffer` whose capacity is stored inline
@@ -260,8 +261,9 @@ mod inline_capacity {
     /// # Safety
     /// * `ptr` must point to the start of a `HeapBuffer` whose capacity is on the inline
     pub(crate) unsafe fn dealloc(ptr: ptr::NonNull<u8>, capacity: usize) {
-        let layout = layout(capacity);
-        ::alloc::alloc::dealloc(ptr.as_ptr(), layout);
+        if let Ok(layout) = layout(capacity) {
+            unsafe { ::alloc::alloc::dealloc(ptr.as_ptr(), layout) };
+        }
     }
 
     #[repr(C)]
@@ -270,12 +272,13 @@ mod inline_capacity {
     }
 
     #[inline(always)]
-    pub(crate) fn layout(capacity: usize) -> alloc::Layout {
-        let buffer_layout = alloc::Layout::array::<u8>(capacity).expect("valid capacity");
-        alloc::Layout::new::<HeapBufferInnerInlineCapacity>()
+    pub(crate) fn layout(capacity: usize) -> Result<alloc::Layout, ReserveError> {
+        let buffer_layout = alloc::Layout::array::<u8>(capacity).map_err(|_| ReserveError(()))?;
+        let layout = alloc::Layout::new::<HeapBufferInnerInlineCapacity>()
             .extend(buffer_layout)
-            .expect("valid layout")
+            .map_err(|_| ReserveError(()))?
             .0
-            .pad_to_align()
+            .pad_to_align();
+        Ok(layout)
     }
 }

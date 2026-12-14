@@ -17,7 +17,7 @@ impl ByteMarker for NullMarker {
 
     #[inline(always)]
     fn inline_len(self) -> usize {
-        let len = (self.0 & LENGTH_MASK) as u8;
+        let len = self.0 & LENGTH_MASK;
         if let Some(len) = len.checked_sub(1) {
             len as usize
         }

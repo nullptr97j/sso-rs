@@ -30,7 +30,7 @@ All types store short strings inline (up to 24 bytes) without heap allocation, f
 sso = { git = "https://github.com/nullptr97j/sso-rs" }
 
 # For no_std environments:
-sso = { git = "https://github.com/your-repo/sso", default-features = false }
+sso = { git = "https://github.com/nullptr97j/sso-rs", default-features = false }
 ```
 
 ## Quick Start
